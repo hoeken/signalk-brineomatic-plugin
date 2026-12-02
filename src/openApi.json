@@ -48,6 +48,11 @@
             "description": "Local port on the Signal K server that this board's own web UI is proxied to. Reach the board at `<scheme>://<this server>:<proxy_port>/`.",
             "example": 3200
           },
+          "secure": {
+            "type": "boolean",
+            "description": "Whether the proxy serves HTTPS. It does when the Signal K server itself runs with SSL (using the server's certificate), so browsers holding an HSTS entry for the host can reach it; otherwise plain HTTP. Use it to pick the scheme of the board URL.",
+            "example": true
+          },
           "state": {
             "type": "string",
             "description": "Connection state of the plugin's websocket to the board.",
@@ -107,6 +112,7 @@
                     "host": "brineomatic.local",
                     "name": "Watermaker",
                     "proxy_port": 3200,
+                    "secure": true,
                     "state": "CONNECTED"
                   }
                 ]

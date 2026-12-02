@@ -97,7 +97,17 @@ to the SignalK host.
 3. Remotely, browse to the SignalK host over your VPN/Tailscale hostname; the
    proxy reuses whatever host you reached the page on and only swaps the port, so
    the same link works over Tailscale, LAN, or mDNS. Each board's UI is at
-   `http://<sk-host>:<proxy_port>/`.
+   `http://<sk-host>:<proxy_port>/`, or `https://…` when SignalK runs with SSL.
+
+**HTTPS:** when the SignalK server runs with SSL (`ssl` in its settings), the
+proxies serve HTTPS and WSS with the server's own certificate (`ssl-key.pem`,
+`ssl-cert.pem` and an optional `ssl-chain.pem` from the SignalK config
+directory). This matters because a server on HTTPS usually sends HSTS, and
+browsers then refuse plain HTTP on every port of that host — a plain-HTTP proxy
+would fail with `ERR_SSL_PROTOCOL_ERROR`. If the certificate can't be read, the
+proxies fall back to HTTP and the plugin shows an error. A renewed certificate is
+picked up when the plugin (or server) restarts. The **Use SSL / HTTPS?** board
+option is unrelated: it is how the plugin talks to the board.
 
 **Security notes**
 

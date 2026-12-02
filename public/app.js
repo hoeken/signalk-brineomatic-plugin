@@ -13,8 +13,11 @@ const STATE_CLASS = {
 
 function boardUrl(board) {
   // Reuse whatever host the user reached this page on (Tailscale IP, LAN name,
-  // mDNS, …) and only swap the port — so the link works over any of them.
-  return `${location.protocol}//${location.hostname}:${board.proxy_port}/`;
+  // mDNS, …) and only swap the port — so the link works over any of them. The
+  // scheme is the proxy's own (HTTPS when SignalK runs with SSL), not this
+  // page's; older plugin versions don't report it, so fall back to the page's.
+  const protocol = typeof board.secure === "boolean" ? (board.secure ? "https:" : "http:") : location.protocol;
+  return `${protocol}//${location.hostname}:${board.proxy_port}/`;
 }
 
 function setStatus(text, isError) {

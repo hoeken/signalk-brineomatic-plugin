@@ -20,6 +20,9 @@
 // SignalK plugin alongside reverse-proxy.js and public/, feed it descriptors,
 // and register its /boards route.
 
+const fs = require("fs");
+const path = require("path");
+const nodeTls = require("tls");
 const { ReverseProxy } = require("./reverse-proxy");
 
 // A descriptor value may be a plain value or a getter function so callers can
@@ -28,10 +31,38 @@ function resolve(v) {
   return typeof v === "function" ? v() : v;
 }
 
+// Split a PEM bundle into its individual certificates.
+function splitPem(pem) {
+  return pem.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
+}
+
+// TLS options for the proxies when the SignalK server itself runs with SSL,
+// read from the same files the server uses (ssl-key.pem, ssl-cert.pem and an
+// optional ssl-chain.pem, in ./settings or the config directory). Browsers that
+// reached SignalK over HTTPS usually hold an HSTS entry for the host that also
+// covers the proxy ports, so a plain-HTTP proxy is unreachable from them.
+// Returns null when SignalK is not using SSL; throws if the files can't be read.
+function getServerTls(app) {
+  const config = (app && app.config) || {};
+  if (!(config.settings && config.settings.ssl))
+    return null;
+
+  const dir = !config.configPath || fs.existsSync("./settings/ssl-cert.pem") ? "./settings" : config.configPath;
+  const tls = {
+    key: fs.readFileSync(path.join(dir, "ssl-key.pem")),
+    cert: fs.readFileSync(path.join(dir, "ssl-cert.pem")),
+  };
+  const chainFile = path.join(dir, "ssl-chain.pem");
+  if (fs.existsSync(chainFile))
+    tls.ca = splitPem(fs.readFileSync(chainFile, "utf8"));
+  return tls;
+}
+
 class BoardProxyManager {
   constructor(app) {
     this.app = app;
     this.proxies = [];
+    this.secure = false;
   }
 
   /**
@@ -47,6 +78,25 @@ class BoardProxyManager {
    *   - status        connection state; value or getter
    */
   start(descriptors) {
+    // Serve the proxies over HTTPS when SignalK does, so they are reachable
+    // from the same browsers. Fall back to plain HTTP if the certificate can't
+    // be read, and say why.
+    let tls = null;
+    if ((descriptors || []).some((b) => b.enable_proxy)) {
+      try {
+        tls = getServerTls(this.app);
+        // Build the TLS context once here: a key that doesn't match its
+        // certificate (e.g. mid-renewal) would otherwise throw synchronously
+        // inside https.createServer, outside this fallback.
+        if (tls)
+          nodeTls.createSecureContext(tls);
+      } catch (err) {
+        tls = null;
+        this.app.setPluginError(`SignalK runs with SSL, but its certificate could not be read for the proxy, serving plain HTTP: ${err.message}`);
+      }
+    }
+    this.secure = Boolean(tls);
+
     const seen = new Set();
     for (const b of descriptors || []) {
       if (!b.enable_proxy)
@@ -64,6 +114,7 @@ class BoardProxyManager {
       const proxy = new ReverseProxy({
         target: `${b.use_ssl ? "https" : "http"}://${String(b.host).trim()}`,
         port: b.proxy_port,
+        tls: tls || undefined,
         onError: (msg) => this.app.setPluginError(`[${b.host}] ${msg}`),
         log: (msg) => this.app.debug(msg),
       });
@@ -84,6 +135,7 @@ class BoardProxyManager {
       host: b.host,
       name: resolve(b.name) || b.host,
       proxy_port: b.proxy_port,
+      secure: this.secure,
       state: resolve(b.status),
     }));
   }
@@ -95,4 +147,4 @@ class BoardProxyManager {
   }
 }
 
-module.exports = { BoardProxyManager };
+module.exports = { BoardProxyManager, getServerTls };

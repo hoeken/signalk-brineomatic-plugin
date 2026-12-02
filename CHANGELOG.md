@@ -1,3 +1,10 @@
+# Unreleased
+
+### Fixed
+
+- **The board proxies serve HTTPS when SignalK does.** They used to listen on plain HTTP only, while the landing webapp linked to them with the page's own scheme. On a SignalK server running with SSL that produced `https://…` links to an HTTP port (`ERR_SSL_PROTOCOL_ERROR`), and because such servers usually send HSTS, browsers also refused to open the proxy over plain HTTP by hand. The proxies now use the server's own certificate (`ssl-key.pem`, `ssl-cert.pem`, optional `ssl-chain.pem` from the config directory) and serve HTTPS/WSS; without SSL they stay on HTTP. If the certificate can't be read they fall back to HTTP and report a plugin error.
+- **`/boards` reports `secure` per board**, and the webapp builds each board link from it instead of from its own page's scheme.
+
 # v1.5.0
 
 _2026-08-15_

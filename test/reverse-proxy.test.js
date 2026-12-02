@@ -208,3 +208,65 @@ test("ReverseProxy", async (t) => {
     await new Promise((r) => httpServer.close(r));
   });
 });
+
+test("ReverseProxy over HTTPS", async (t) => {
+  const https = require("node:https");
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { execFileSync } = require("node:child_process");
+
+  // Throwaway self-signed certificate made at test time, so no key is checked in.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "brineomatic-proxy-tls-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const keyFile = path.join(dir, "key.pem");
+  const certFile = path.join(dir, "cert.pem");
+  try {
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", keyFile, "-out", certFile, "-days", "1", "-subj", "/CN=localhost"], { stdio: "ignore" });
+  } catch {
+    t.skip("openssl not available");
+    return;
+  }
+  const tls = { key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile) };
+
+  await t.test("serves HTTPS and WSS with the given certificate", async (st) => {
+    const upstream = http.createServer((req, res) => res.end(`upstream saw ${req.url}`));
+    const wsServer = new WebSocketServer({ server: upstream });
+    wsServer.on("connection", (ws) => ws.on("message", (m) => ws.send(`echo:${m}`)));
+    const upstreamPort = await listen(upstream);
+    // Close everything even if an assertion below fails, so the run can't hang.
+    st.after(() => {
+      wsServer.close();
+      if (upstream.listening)
+        upstream.close();
+    });
+
+    const { proxy, ready } = startProxy({ target: `http://127.0.0.1:${upstreamPort}`, tls });
+    st.after(() => proxy.close());
+    const proxyPort = await ready;
+
+    const body = await new Promise((resolve, reject) => {
+      https.get(`https://127.0.0.1:${proxyPort}/x`, { ca: tls.cert, servername: "localhost", agent: false }, (res) => {
+        let b = "";
+        res.on("data", (c) => (b += c));
+        res.on("end", () => resolve(b));
+      }).on("error", reject);
+    });
+    assert.equal(body, "upstream saw /x");
+
+    const reply = await new Promise((resolve, reject) => {
+      const client = new WebSocket(`wss://127.0.0.1:${proxyPort}/ws`, { ca: tls.cert, servername: "localhost" });
+      client.onopen = () => client.send("ping");
+      client.onmessage = (e) => {
+        resolve(e.data);
+        client.close();
+      };
+      client.onerror = (err) => reject(err);
+    });
+    assert.equal(reply, "echo:ping");
+
+    wsServer.close();
+    proxy.close();
+    await new Promise((r) => upstream.close(r));
+  });
+});

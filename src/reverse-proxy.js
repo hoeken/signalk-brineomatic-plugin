@@ -15,9 +15,11 @@
 
 // reverse-proxy.js — project-agnostic HTTP + WebSocket transparent reverse
 // proxy. No SignalK / yarrboard-client / Brineomatic dependencies; copy this
-// file into any Node project unchanged. Only deps: http (built-in), http-proxy.
+// file into any Node project unchanged. Only deps: http/https (built-in),
+// http-proxy.
 
 const http = require("http");
+const https = require("https");
 const httpProxy = require("http-proxy");
 
 class ReverseProxy {
@@ -37,6 +39,8 @@ class ReverseProxy {
    * @param {number}  [opts.maxHeaderSize]  Max request header bytes the proxy will
    *   parse (default 64 KiB). Raised above Node's 16 KiB default so an oversized
    *   cookie is received and stripped rather than rejected with 431 before we can.
+   * @param {object}  [opts.tls]  When set, serve HTTPS (and WSS) instead of plain
+   *   HTTP, using these Node TLS options ({ key, cert, ca }).
    * @param {(msg: string) => void} [opts.onError]  Called on listen/proxy errors (e.g. EADDRINUSE).
    * @param {(msg: string) => void} [opts.log]      Optional debug logger.
    */
@@ -51,9 +55,10 @@ class ReverseProxy {
       target, port, bind = "0.0.0.0", secure = false, onError, log,
       stripRequestHeaders = ["cookie"],
       maxHeaderSize = 64 * 1024,
+      tls,
     } = this.opts;
     if (log)
-      log(`starting proxy on ${bind}:${port} -> ${target}`);
+      log(`starting ${tls ? "https" : "http"} proxy on ${bind}:${port} -> ${target}`);
 
     // Delete these headers from every proxied request (HTTP and WS upgrade alike)
     // before it reaches the upstream — see stripRequestHeaders docs above.
@@ -78,10 +83,13 @@ class ReverseProxy {
       }
     });
 
-    this.server = http.createServer({ maxHeaderSize }, (req, res) => {
+    const handler = (req, res) => {
       stripHeaders(req);
       this.proxy.web(req, res);
-    });
+    };
+    this.server = tls
+      ? https.createServer({ ...tls, maxHeaderSize }, handler)
+      : http.createServer({ maxHeaderSize }, handler);
     this.server.on("upgrade", (req, socket, head) => {
       stripHeaders(req);
       this.proxy.ws(req, socket, head);
