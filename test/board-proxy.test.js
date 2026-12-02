@@ -148,6 +148,16 @@ test("proxies follow the SignalK server's SSL setting", async (t) => {
   const path = require("node:path");
   const { getServerTls } = require("../src/board-proxy");
 
+  // getServerTls prefers ./settings over configPath, like signalk-server. Run
+  // from an empty directory so a local ./settings can't leak into the tests.
+  const cwd = process.cwd();
+  const emptyDir = fs.mkdtempSync(path.join(os.tmpdir(), "brineomatic-cwd-"));
+  process.chdir(emptyDir);
+  t.after(() => {
+    process.chdir(cwd);
+    fs.rmSync(emptyDir, { recursive: true, force: true });
+  });
+
   const CERT = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
   const CA1 = "-----BEGIN CERTIFICATE-----\nBBBB\n-----END CERTIFICATE-----\n";
   const CA2 = "-----BEGIN CERTIFICATE-----\nCCCC\n-----END CERTIFICATE-----\n";
